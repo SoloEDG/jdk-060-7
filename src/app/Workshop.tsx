@@ -4,21 +4,30 @@ import { SortCase, getSort, sorts } from '../features/inventory';
 import { PlatePanel } from '../features/layout';
 import { PressPanel } from '../features/press';
 import { ProgressTrack, writeArchive } from '../features/progress';
+import {
+  DiagnosticPanel, caseVerdict, closeCase, diagnose, pullTrial, readCase, recommendedTrials,
+  resetCase, restore, sampleIds, strikeIds, swap, trialOptions, verifyTrial, writeCase,
+} from '../features/diagnostic';
 import type { PlateCommand, PressCommand } from '../shared/commands';
 import { WorkshopHeader } from './WorkshopHeader';
 import { routeAction, startSession } from './session';
+import type { TrialConfig } from '../features/diagnostic';
 
 export function Workshop() {
   const [state, dispatch] = useReducer(routeAction, undefined, startSession);
   const [slot, selectSlot] = useState(0);
   const [sort, selectSort] = useState<string | null>(null);
   const [archived, setArchived] = useState<string | null>(null);
+  const [diagnostic, setDiagnostic] = useState(readCase);
+  const [trial, setTrial] = useState<TrialConfig>({ strike: 'strike-top', sample: 'seat-2', profile: 'slow', neighbor: 'empty' });
+  const [diagOpen, setDiagOpen] = useState(true);
   const chapter = chapters[state.chapter];
   const archiveSheet = state.milestones.find(item => item.chapterId === archived)?.sheet;
   const finished = state.milestones.some(item => item.chapterId === chapter.id);
   const full = state.milestones.length === chapters.length;
 
   useEffect(() => { writeArchive(state.milestones); }, [state.milestones]);
+  useEffect(() => { writeCase(diagnostic); }, [diagnostic]);
 
   function routePlate(command: PlateCommand) {
     setArchived(null);
@@ -33,6 +42,15 @@ export function Workshop() {
       routePlate({ type: 'place', sortId: sort, slot: index });
       selectSort(null);
     }
+  }
+
+  const trialPath = trialOptions(strikeIds, sampleIds);
+  const survivorPlans = recommendedTrials(diagnostic, trialPath);
+  function diagnosisBasis(value: typeof diagnostic) {
+    const readings = value.readings.length;
+    return readings === 1
+      ? '第一拉的声振与纸面已只剩一条相符的候选。'
+      : `${readings} 拉的声振与纸面合并后，只余一条相符的候选。`;
   }
 
   function routePress(command: PressCommand) {
@@ -50,6 +68,16 @@ export function Workshop() {
 
   return <main className="workshop">
     <WorkshopHeader chapter={chapter} index={state.chapter} finished={finished} />
+    <DiagnosticPanel state={diagnostic} config={trial} setConfig={setTrial}
+      plans={survivorPlans} verdict={caseVerdict(diagnostic)}
+      onPull={() => setDiagnostic(value => pullTrial(value, trial))}
+      onDiagnose={() => setDiagnostic(value => diagnose(value, diagnosisBasis(value)))}
+      onSwap={source => setDiagnostic(value => swap(value, source))}
+      onRestore={source => setDiagnostic(value => restore(value, source))}
+      onVerify={() => setDiagnostic(value => verifyTrial(value, trial))}
+      onClose={() => setDiagnostic(value => closeCase(value))}
+      onReset={() => setDiagnostic(resetCase())}
+      onUsePlan={config => setTrial(config)} open={diagOpen} toggle={() => setDiagOpen(value => !value)} />
     <div className="workbench">
       <aside className="column">
         <CluePanel chapter={chapter} />
